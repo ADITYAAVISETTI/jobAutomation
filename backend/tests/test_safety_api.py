@@ -52,7 +52,7 @@ def test_hourly_cap_blocks_across_sites():
 
 def test_active_hours_block():
     h = time.localtime().tm_hour
-    db.set_setting("safety", {"active_hours": [(h + 1) % 24, (h + 1) % 24 or 24]})
+    db.set_setting("safety", {"active_hours": [(h + 1) % 24, (h + 1) % 24 + 1]})
     ok, why = safety.can_apply("linkedin")
     assert not ok and "active hours" in why.lower()
 

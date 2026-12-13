@@ -43,7 +43,7 @@ export default function Dashboard({ status }) {
 
       <div className="stats">
         <Stat label="Applied today" value={appliedToday} sub={capToday ? `of ${capToday} daily limit on active sites` : 'no active sites yet'} />
-        <Stat label="Applied total" value={bs.applied ?? '–'} sub={`${ready.length} of ${all.length} sites active`} />
+        <Stat label="Applied total" value={bs.applied != null ? bs.applied + (bs.applied_by_you || 0) : '–'} sub={`${ready.length} of ${all.length} sites active`} />
         <Stat label="Waiting for review" value={bs.new ?? '–'} sub={`${bs.approved ?? 0} approved`} />
         <Stat label="Needs attention" value={bs.needs_attention ?? '–'} sub={`${stats?.open_questions ?? 0} unanswered questions`} />
       </div>

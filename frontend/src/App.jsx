@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import Dashboard from './pages/Dashboard.jsx'
 import Jobs from './pages/Jobs.jsx'
+import Manual from './pages/Manual.jsx'
 import Accounts from './pages/Accounts.jsx'
 import Settings from './pages/Settings.jsx'
 import Answers from './pages/Answers.jsx'
@@ -10,6 +11,7 @@ import Logs from './pages/Logs.jsx'
 const PAGES = [
   ['dashboard', 'Dashboard', Dashboard],
   ['jobs', 'Review queue', Jobs],
+  ['manual', 'Apply yourself', Manual],
   ['accounts', 'Accounts', Accounts],
   ['answers', 'Answer bank', Answers],
   ['settings', 'Settings', Settings],
@@ -45,7 +47,9 @@ export default function App() {
         <div className="brand">Job Auto-Apply</div>
         <nav>
           {PAGES.map(([id, label]) => (
-            <a key={id} href={`#${id}`} className={page === id ? 'active' : ''}>{label}</a>
+            <a key={id} href={`#${id}`} className={page === id ? 'active' : ''}>
+              {label}{id === 'manual' && status?.manual_count > 0 && <span className="nav-count">{status.manual_count}</span>}
+            </a>
           ))}
         </nav>
         <BotBadge status={status} />

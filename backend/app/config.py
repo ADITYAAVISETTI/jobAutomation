@@ -4,9 +4,12 @@ from copy import deepcopy
 from . import db
 
 DEFAULT_PROFILE = {
-    "full_name": "",
+    "first_name": "",           # blank = first word of full_name
+    "last_name": "",            # blank = rest of full_name
+    "full_name": "",            # blank = first_name + last_name
     "email": "",
-    "phone": "",                # include country code, e.g. +91 98765 43210
+    "phone_country_code": "+91",
+    "phone": "",                # mobile number, e.g. 98765 43210 (a leading country code is fine too)
     "city": "",
     "country": "India",
     "current_company": "",
@@ -67,7 +70,7 @@ DEFAULT_SAFETY = {
     "typing_delay_ms": [60, 160],
     "long_break_every": 5,       # after N applications take a long break
     "long_break_sec": [300, 600],
-    "active_hours": [9, 21],     # only run between 09:00 and 21:00 local time
+    "active_hours": [8, 22],     # only run between 08:00 and 22:00 local time (14 hours)
     "skip_weekends": False,
     "max_consecutive_errors": 3,
     "checkpoint_cooldown_hours": 24,

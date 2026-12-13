@@ -4,7 +4,8 @@ import { AtsCompanies } from './Accounts.jsx'
 import { Card, useToast } from '../components/ui.jsx'
 
 const PROFILE_FIELDS = [
-  ['full_name', 'Full name'], ['email', 'Email'], ['phone', 'Phone (with country code, e.g. +91 98765 43210)'],
+  ['first_name', 'First name'], ['last_name', 'Last name'], ['full_name', 'Full name (blank = first + last)'], ['email', 'Email'],
+  ['phone_country_code', 'Phone country code (e.g. +91)'], ['phone', 'Mobile number (e.g. 98765 43210)'],
   ['city', 'Current city'], ['country', 'Country'], ['current_company', 'Current / last company'], ['current_title', 'Current / last job title'],
   ['years_experience', 'Total years of experience'], ['notice_period_days', 'Notice period (days)'],
   ['current_ctc', 'Current CTC (e.g. 6 LPA)'], ['expected_ctc', 'Expected CTC (e.g. 10 LPA)'],

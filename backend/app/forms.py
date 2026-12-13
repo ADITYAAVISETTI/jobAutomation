@@ -12,8 +12,11 @@ import re
 
 from . import config, db, safety
 
+PHONE_NATIONAL = r"(10|ten)[- ]?digit|without (the )?(country|\+91)|excluding (the )?country|no country code"
+
 # Matched against the field's label (then against its name/id as a fallback). Order matters.
 RULES: list[tuple[str, str]] = [
+    (PHONE_NATIONAL, "phone_national"),                 # "mobile number without country code", "10-digit mobile"
     (r"phone.*country|country.*code", "_skip"),          # intl-tel country picker, pre-filled
     (r"first\s*name|given name", "first_name"),
     (r"last\s*name|surname|family name", "last_name"),
@@ -90,11 +93,26 @@ REQUIRED_JS = r"""el => el.required || el.getAttribute('aria-required') === 'tru
 
 
 def _profile_value(key: str, profile: dict) -> str:
-    name = (profile.get("full_name") or "").split()
+    first, last = (profile.get("first_name") or "").strip(), (profile.get("last_name") or "").strip()
+    full = (profile.get("full_name") or "").strip() or f"{first} {last}".strip()
+    name = full.split()
     if key == "first_name":
-        return name[0] if name else ""
+        return first or (name[0] if name else "")
     if key == "last_name":
-        return " ".join(name[1:]) if len(name) > 1 else ""
+        return last or (" ".join(name[1:]) if len(name) > 1 else "")
+    if key == "full_name":
+        return full
+    if key in ("phone", "phone_national"):
+        code = re.sub(r"[^\d]", "", profile.get("phone_country_code") or "")
+        digits = re.sub(r"[^\d]", "", profile.get("phone") or "")
+        if code and digits.startswith(code) and len(digits) > 10:
+            digits = digits[len(code):]
+        if key == "phone_national" or not code:
+            return digits
+        raw = (profile.get("phone") or "").strip()
+        if raw.startswith("+"):
+            return raw                                   # already has a country code: as you typed it
+        return f"+{code} {digits}" if digits else ""
     if key == "experience_months":
         # a separate "additional months" question comes with a whole-years question, which gets 3 (2.9 rounded up),
         # so the extra months are 0
@@ -111,15 +129,38 @@ def _profile_value(key: str, profile: dict) -> str:
 GENERAL_EXP = r"(total|overall|work|professional|relevant|industry|full[- ]time|paid|it|software|work-?ex)"
 
 
-def skill_specific(label: str) -> bool:
-    """'years of experience with Angular' / 'in Python' / 'years of Java experience' -> True;
-    'total years of professional experience' / 'experience in the IT industry' -> False."""
+def skill_name(label: str) -> str:
+    """The skill a years-of-experience question asks about: 'years of experience with Angular?' -> 'angular',
+    'years of Java experience' -> 'java'; '' for general questions ('total years of professional experience')."""
     l = label.lower()
     m = re.search(r"experience\b[^?]*?\b(?:with|in|using|on|working with|working on)\s+(?:the\s+)?([a-z0-9.#+/ -]{2,40})", l)
     if m and not re.match(rf"{GENERAL_EXP}\b|(software|it|tech\w*) (industry|development|field|sector)|this (field|role|industry)|total", m.group(1).strip()):
-        return True
+        return m.group(1).strip(" ?.:-")
     m = re.search(r"years? of ([a-z0-9.#+/-]+(?: [a-z0-9.#+/-]+){0,2}) experience", l)
-    return bool(m and not all(re.fullmatch(GENERAL_EXP, w) for w in m.group(1).split()))
+    if m and not all(re.fullmatch(GENERAL_EXP, w) for w in m.group(1).split()):
+        return " ".join(w for w in m.group(1).split() if not re.fullmatch(GENERAL_EXP, w))
+    return ""
+
+
+def skill_specific(label: str) -> bool:
+    """'years of experience with Angular' / 'in Python' / 'years of Java experience' -> True;
+    'total years of professional experience' / 'experience in the IT industry' -> False."""
+    return bool(skill_name(label))
+
+
+def _skill_from_bank(label: str, bank: dict[str, str], profile: dict) -> str:
+    """'years of experience in Javascript?' reuses a saved 'years of work experience with javascript' answer,
+    whatever the wording. A decimal answer (2.9) is preferred; fields that refuse it get whole_up() -> 3.
+    A saved 3 that is just your 2.9 rounded up (LinkedIn's wording, which refuses decimals) gives 2.9 elsewhere."""
+    skill = skill_name(label)
+    if not skill or not re.search(r"\byears?\b|\bhow (long|much)\b", label.lower()):
+        return ""
+    found = [a for q, a in bank.items() if a and re.search(r"\byears?\b|\bhow (long|much)\b", q) and skill_name(q) == skill]
+    a = next((a for a in found if "." in a), found[0] if found else "")
+    total = str(profile.get("years_experience") or "").strip()
+    if a and "." in total and a.strip() == whole_up(total):
+        return total
+    return a
 
 
 def normalize(label: str) -> str:
@@ -134,6 +175,9 @@ def resolve(label: str, profile: dict, bank: dict[str, str], name_hint: str = ""
     if l:
         if l in bank:
             return bank[l]
+        a = _skill_from_bank(l, bank, profile)   # reworded "years with <skill>" questions
+        if a:
+            return a
         for q, a in bank.items():
             if (len(q) >= 8 and q in l) or (len(l) >= 15 and l in q):
                 return a
@@ -150,7 +194,7 @@ def resolve(label: str, profile: dict, bank: dict[str, str], name_hint: str = ""
 
 def _is_skip(label: str) -> bool:
     l = normalize(label)
-    return bool(re.search(r"phone.*country|country.*code|preferred name", l))
+    return not re.search(PHONE_NATIONAL, l) and bool(re.search(r"phone.*country|country.*code|preferred name", l))
 
 
 def _required(el, label: str) -> bool:
@@ -333,6 +377,12 @@ def fill_form(container, site: str) -> list[str]:
         if "g-recaptcha" in hint or _is_skip(label):
             continue
         ans = resolve(label, profile, bank, hint)
+        phone = bool(ans) and ans == _profile_value("phone", profile) and ans.startswith("+")
+        if phone and (f.get_attribute("type") == "number" or (f.get_attribute("inputmode") or "") == "numeric"
+                      or 0 < int(f.get_attribute("maxlength") or 0) < len(ans)
+                      or re.search(r"country code|\(\+\d{1,3}\)", re.sub(PHONE_NATIONAL, "", (container.inner_text() or "").lower()))):
+            # digits-only box, too short for +91, or the form has its own country-code picker (LinkedIn)
+            ans = _profile_value("phone_national", profile)
         if f.get_attribute("type") == "number" or re.search(r"numeric|decimal", f.get_attribute("inputmode") or ""):
             m = re.search(r"\d+(\.\d+)?", ans)
             ans = m.group(0) if m else ""
@@ -344,6 +394,14 @@ def fill_form(container, site: str) -> list[str]:
                     if not f.evaluate("e => e.checkValidity()"):
                         f.fill("")
                         _type(f, whole_up(ans))
+                except Exception:
+                    pass
+            # phone box rejects "+91 98..." (pattern / country code picked separately) -> just the 10 digits
+            if phone and ans.startswith("+"):
+                try:
+                    if not f.evaluate("e => e.checkValidity()"):
+                        f.fill("")
+                        _type(f, _profile_value("phone_national", profile))
                 except Exception:
                     pass
             try:  # autocomplete suggestions (city etc.)

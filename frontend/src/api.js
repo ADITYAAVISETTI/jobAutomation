@@ -53,4 +53,5 @@ export const STATUS_META = {
   external: { label: 'External site', tone: 'muted' },
   already_applied: { label: 'Already applied', tone: 'muted' },
   failed: { label: 'Failed', tone: 'critical' },
+  applied_by_you: { label: 'Applied by you', tone: 'good' },
 }

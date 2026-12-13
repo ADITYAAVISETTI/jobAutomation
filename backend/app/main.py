@@ -15,7 +15,9 @@ from .worker import worker
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 JOB_STATUSES = ["new", "approved", "skipped", "applying", "applied", "dry_run_ok",
-                "needs_attention", "external", "already_applied", "failed"]
+                "needs_attention", "external", "already_applied", "failed", "applied_by_you"]
+# jobs the bot tried but could not finish - shown on the "Apply yourself" page
+MANUAL_STATUSES = ("needs_attention", "external", "failed")
 
 
 @asynccontextmanager
@@ -162,14 +164,18 @@ def close_browser():
 def bot_status():
     ok, why = safety.within_active_hours()
     return {**worker.status(), "active_hours_ok": ok, "active_hours_reason": why,
-            "mode": config.safety()["mode"], "dry_run": config.safety()["dry_run"]}
+            "mode": config.safety()["mode"], "dry_run": config.safety()["dry_run"],
+            "manual_count": db.one(f"SELECT COUNT(*) n FROM jobs WHERE status IN ({','.join('?' * len(MANUAL_STATUSES))})",
+                                   MANUAL_STATUSES)["n"]}
 
 
 # ---------------- jobs ----------------
 @app.get("/api/jobs")
 def list_jobs(status: str | None = None, site: str | None = None, q: str | None = None, limit: int = 500):
     sql, params = "SELECT * FROM jobs WHERE 1=1", []
-    if status:
+    if status == "manual":
+        sql += f" AND status IN ({','.join('?' * len(MANUAL_STATUSES))})"; params += MANUAL_STATUSES
+    elif status:
         sql += " AND status=?"; params.append(status)
     if site:
         sql += " AND site=?"; params.append(site)
@@ -187,10 +193,13 @@ class StatusIn(BaseModel):
 
 @app.post("/api/jobs/status")
 def set_status(body: StatusIn):
-    if body.status not in ("new", "approved", "skipped"):
-        raise HTTPException(400, "You can only set new / approved / skipped")
+    st = body.status
+    if st == "retry":   # hand it back to the bot: the status the apply task picks up in the current mode
+        st = "approved" if config.safety()["mode"] == "review" else "new"
+    if st not in ("new", "approved", "skipped", "applied_by_you"):
+        raise HTTPException(400, "You can only set new / approved / skipped / applied_by_you / retry")
     for i in body.ids:
-        db.set_job_status(i, body.status)
+        db.set_job_status(i, st, "You applied yourself" if st == "applied_by_you" else None)
     return {"updated": len(body.ids)}
 
 
@@ -205,7 +214,7 @@ def delete_job(job_id: int):
 def stats():
     by_status = {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) n FROM jobs GROUP BY status")}
     by_site = db.query("""SELECT site,
-        SUM(status='applied') applied, SUM(status IN ('new','approved')) pending,
+        SUM(status IN ('applied','applied_by_you')) applied, SUM(status IN ('new','approved')) pending,
         SUM(status='needs_attention') attention, COUNT(*) total FROM jobs GROUP BY site""")
     start = (datetime.now() - timedelta(days=13)).date()
     rows = db.query("""SELECT substr(applied_at,1,10) d, site, COUNT(*) n FROM jobs

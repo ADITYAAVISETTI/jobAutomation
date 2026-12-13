@@ -57,13 +57,11 @@ class Naukri(Site):
                 db.record_question(question, self.name)
                 return ApplyResult.NEEDS_ATTENTION, f"Chatbot question unanswered: {question[:150]}"
             if chips.count():
-                picked = False
-                for i in range(chips.count()):
-                    if answer.lower() in (chips.nth(i).inner_text() or "").lower():
-                        self.click(page, chips.nth(i))
-                        picked = True
-                        break
-                if not picked:
+                # same matching as forms: exact, contains, then numbers (2.9 -> "3 years" / "2-4 years")
+                i = forms.match_option([chips.nth(k).inner_text() or "" for k in range(chips.count())], answer)
+                if i is not None:
+                    self.click(page, chips.nth(i))
+                else:
                     db.record_question(question, self.name)
                     return ApplyResult.NEEDS_ATTENTION, f"No chatbot option matches '{answer}' for: {question[:120]}"
             else:

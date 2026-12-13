@@ -17,7 +17,8 @@ def linkedin_job(extra_question=False, easy=True):
 <script>
 const m = document.getElementById('modal');
 const steps = [
- `<label for=ph>Mobile phone number</label><input id=ph required>
+ `<label for=cc>Phone country code</label><select id=cc><option>India (+91)</option></select>
+  <label for=ph>Mobile phone number</label><input id=ph required>
   <button aria-label="Continue to next step" onclick="go(1)">Next</button>`,
  `<label for=y>How many years of professional experience do you have?</label><input id=y type=text inputmode=numeric required>
   {q3}
